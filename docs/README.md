@@ -26,7 +26,7 @@
    * 落地独立工程参考实例 `evobuddy-ext-workbench-example`，不重编 EvoBuddy 跑通跨平台挂载、流式推流与对话联动。
 2. **Step 2：接入 EvoQA 框架（独立工程双壳骨架）**
    * 创建独立的 `evo-qa` 仓库：`qa-core` 空壳状态机 + 独立插件入口（产出 `plugin.json` / `evoqa-plugin` / `web-dist` 供 EvoBuddy 按需拉起）+ 基于 `Yat-RVT`（Tauri v1）的独立桌面外壳（`EvoQA Desktop`）；
-   * 在现有 `src/services/` 下新增 `impl/evobuddy/` 与 `impl/tauri/` 实现，把已完成的四大 React 工作台视图原封不动接入，跑通全链路 Mock/假数据驱动。
+   * 在现有 `frontend/services/` 下新增 `impl/evobuddy/`，并完善 `impl/tauri/` 与 `src-tauri/` 联调，把已完成的四大 React 工作台视图原封不动接入，跑通全链路 Mock/假数据驱动。
 3. **Step 3：填充 EvoQA 核心内容（逐模块点亮业务能力）**
    * **3A（执行与数据闭环）**：接入 `hepta-dbcli`、`ogsql-parser` / `datafusion-sqlparser` AST 护栏、`Run Ledger` 账本及 `browser-driver`（Playwright 录制加固与断点接管）；
    * **3B（团队协同与远端算力）**：接入 `OpenDAL`（OBS 脱敏与三方合并）、`Midscene` 视觉兜底、夜间探索收割台、以及 `qa-runner-agent` 远端执行机（CDP Screencast 实时查看与远程操作）。

@@ -86,17 +86,40 @@ EvoQA 站在**专职测试人员（QA）**立场，重点解决企业级存量�
 ## 5. 推荐仓库目录结构（Monorepo）
 
 ```text
-evo-qa/
-├── Cargo.toml                        # Rust Workspace (以 glibc 2.28 为编译基线)
+evo-qa/                               # 根目录直接对齐 c2j/Yat-RVT 约定，开箱兼容 tauri dev / build
+├── index.html                        # 指向 /frontend/index.tsx
+├── package.json                      # 前端构建与桌面脚本（打包阶段按 Yat-RVT 锁定 chrome 86）
+├── vite.config.ts                    # alias 指向 ./frontend，watch 忽略 src-tauri/crates/sidecars
+├── tsconfig.json                     # include: ["frontend"] + tsconfig.node.json
+├── tsconfig.node.json
+├── frontend/                         # [Yat-RVT 标准前端目录] React + Tailwind（遵循 Desktop-Server_Architecture）
+│   ├── index.tsx                     # React 挂载入口
+│   ├── App.tsx
+│   ├── index.css
+│   ├── api/tauri.ts                  # Tauri v1 invoke / event 轻量封装
+│   ├── types/                        # env.d.ts + 领域类型重导出
+│   ├── components/                   # 四大工作台视图组件
+│   └── services/
+│       ├── interfaces/               # 纯 TS Service 契约
+│       ├── impl/mock/                # 独立前端 Mock 实现
+│       ├── impl/tauri/               # [独立桌面版] Tauri v1 IPC + Event 实现
+│       └── impl/evobuddy/            # [EvoBuddy 插件版] __eb_bridge / SSE 实现
+├── src-tauri/                        # [Yat-RVT 标准 Tauri v1 桌面壳] EvoQA Desktop (Win7 / 离线独立版主入口)
+│   ├── Cargo.toml                    # 依赖 crates/qa-core
+│   ├── build.rs
+│   ├── tauri.conf.json               # distDir: "../dist", beforeBuildCommand: "npm run build"
+│   └── src/
+│       ├── main.rs                   # Linux Wayland DMABUF 兼容注入 + ExitRequested 进程回收
+│       └── lib.rs                    # Tauri Command 路由转发至 qa-core
 ├── crates/
-│   ├── qa-core/                      # 纯 Rust 核心引擎（零 UI 依赖）
+│   ├── qa-core/                      # 纯 Rust 核心引擎（零 UI 依赖，被 src-tauri 与 evoqa-plugin 共用）
 │   │   ├── src/engine/               # 四段式状态机、异步轮询、并发调度、Debug断点
 │   │   ├── src/sql_guard/            # SqlAstGuard trait (ogsql-parser + datafusion-sqlparser)
 │   │   ├── src/db_bridge/            # hepta-dbcli CLI/MCP 调度封装与 Run Ledger 账本
 │   │   ├── src/browser_rpc/          # 本地 Sidecar 与远端 Runner WebSocket/CDP 视图流代理
 │   │   ├── src/storage/              # SQLite WAL 持久化 + OpenDAL OBS 同步与三方冲突检测
 │   │   └── src/agent/                # 参考 EvoBuddy 自定义/ACP 方式调用大模型（加固/归因/蒸馏）
-│   ├── evoqa-desktop/                # [首期/Win7主入口] Tauri v1 Rust Host（IPC 路由 + 进程托管）
+│   ├── evoqa-plugin/                 # [EvoBuddy 外部插件入口] stdio JSON-RPC 2.0 产出 bin + plugin.json
 │   ├── qa-runner-agent/              # 远端执行机/夜间宿主机守护程序（状态上报 + CDP Screencast）
 │   ├── qa-daemon/                    # [按需/兜底] 轻量 HTTP/WS 守护进程（支撑 Chrome --app 独立窗）
 │   └── qa-acp-server/                # [可选] ACP 适配器，供 EvoBuddy 对话接入
@@ -106,12 +129,6 @@ evo-qa/
 │       ├── src/runner.ts             # flow 执行、断点暂停、Midscene 视觉降级、Trace 输出
 │       ├── src/screencast.ts         # CDP Page.startScreencast 推流 + 远程键鼠输入转发
 │       └── src/explorer.ts           # 夜间定向探索与高危动作黑名单拦截
-├── web/                              # React + Vite + Tailwind（严格遵循 Desktop-Server_Architecture）
-│   └── src/services/
-│       ├── interfaces/               # 纯 TS Service 契约
-│       ├── impl/mock/                # 独立前端 Mock 实现
-│       ├── impl/tauri/               # [首期主用] Tauri v1 IPC + Event 实现
-│       └── impl/http/                # [扩展/兜底] 对接 qa-daemon HTTP/WS
 └── docs/                             # 本设计文档目录
 ```
 
@@ -119,7 +136,7 @@ evo-qa/
 
 ## 6. 进程生命周期与跨端安全边界
 
-1. **Sidecar 孤儿进程防护**：`evoqa-desktop`（Tauri `RunEvent::ExitRequested`）、`evoqa-plugin`（EvoBuddy `ProcessSupervisor`）或远端 `qa-runner-agent` 退出/崩溃时，Rust `Drop` 必须向 `browser-driver` 发送优雅退出信号并强制回收整个进程组（Linux `PR_SET_PDEATHSIG` / Windows Job Object），避免后台残留 Chromium。
+1. **Sidecar 孤儿进程防护**：`src-tauri`（`EvoQA Desktop` Tauri `RunEvent::ExitRequested`）、`evoqa-plugin`（EvoBuddy `ProcessSupervisor`）或远端 `qa-runner-agent` 退出/崩溃时，Rust `Drop` 必须向 `browser-driver` 发送优雅退出信号并强制回收整个进程组（Linux `PR_SET_PDEATHSIG` / Windows Job Object），避免后台残留 Chromium。
 2. **`hepta-dbcli` 子进程边界隔离**：`qa-core` 通过受控子进程调用 `hepta_dbcli`：Verify 阶段复用常驻 `mcp` stdio 子进程确保严格只读；Setup/Teardown 阶段按单次显式传参 `--allow-write` 调用，完整保留读写门禁与独立 JSONL 审计账本。
 3. **React 与后端隔离**：前端页面严禁直接拼装 SQL、直连数据库或直调 OBS；所有凭证（DB 密码、OBS AK/SK、系统测试账号）统一托管于本地受控配置/OS Keychain，React 仅能看到逻辑连接别名（如 `core_order_db`）。
 

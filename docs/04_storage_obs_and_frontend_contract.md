@@ -170,12 +170,12 @@ obs://<qa-assets-bucket>/
 
 ## 3. 前端 React 服务契约（遵循 `Desktop-Server_Architecture`）
 
-严格遵循 **React 组件不直接调用 `invoke()` 或 `fetch()`** 的原则，所有外部交互均经由 `web/src/services/interfaces/` 接口注入，`Mock` 与 `Tauri IPC` 运行时按 `window.__TAURI_IPC__` 自动切换；同时补齐长耗时测试所需的**流式事件订阅契约**。
+严格遵循 **React 组件不直接调用 `invoke()` 或 `fetch()`** 的原则，所有外部交互均经由 `frontend/services/interfaces/` 接口注入，`Mock` 与 `Tauri IPC` 运行时按 `window.__TAURI_IPC__` 自动切换；同时补齐长耗时测试所需的**流式事件订阅契约**。
 
 ### 3.1 核心服务接口清单（TypeScript 契约草案）
 
 ```ts
-// web/src/services/interfaces/qa.service.ts
+// frontend/services/interfaces/qa.service.ts
 
 export type RunStatus = 'running' | 'paused' | 'pass' | 'fail' | 'aborted';
 export type StageName = 'setup' | 'run' | 'verify' | 'teardown';

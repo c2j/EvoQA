@@ -255,7 +255,7 @@ EvoBuddy 启动时扫描 `~/.evobuddy/plugins/<plugin_id>/`（支持通过环境
    * **`onContextOpen(cb)`** $\to$ 监听 SSE `host.context_open` 事件（接收对话侧跳转参数）；
    * **`draftChatPrompt(prompt)`** $\to$ 触发宿主预填对话草稿（不再命名易产生误导的静默发送）。
 
-**工程收益**：在当前工作区已建好的 `src/services/interfaces/qa.service.ts` 下，后续只需新增一个不到 100 行的 `src/services/impl/evobuddy/qa.evobuddy.service.ts` 并调整 `getQaServices()` 的探测顺序（`EVOBUDDY -> TAURI -> MOCK`），**现有的 4 大 EvoQA React 页面无需修改任何 UI 代码即可直接作为 EvoBuddy 独立外部插件运行**。
+**工程收益**：在当前工作区已建好的 `frontend/services/interfaces/qa.service.ts` 下，后续只需新增一个不到 100 行的 `frontend/services/impl/evobuddy/qa.evobuddy.service.ts` 并调整 `getQaServices()` 的探测顺序（`EVOBUDDY -> TAURI -> MOCK`），**现有的 4 大 EvoQA React 页面无需修改任何 UI 代码即可直接作为 EvoBuddy 独立外部插件运行**。
 
 ---
 

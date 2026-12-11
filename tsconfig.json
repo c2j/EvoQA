@@ -17,12 +17,15 @@
     "allowJs": true,
     "jsx": "react-jsx",
     "paths": {
-      "@/*": [
-        "./*"
-      ]
+      "@/*": ["./frontend/*"],
+      "@components/*": ["./frontend/components/*"],
+      "@services/*": ["./frontend/services/*"],
+      "@types/*": ["./frontend/types/*"]
     },
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["dist"]
+  "include": ["frontend"],
+  "exclude": ["dist", "src-tauri", "crates", "sidecars"],
+  "references": [{ "path": "./tsconfig.node.json" }]
 }

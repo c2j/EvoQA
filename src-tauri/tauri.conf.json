@@ -1,0 +1,57 @@
+{
+  "$schema": "https://schema.tauri.app/config/1",
+  "package": {
+    "productName": "EvoQA Desktop",
+    "version": "0.1.0"
+  },
+  "tauri": {
+    "bundle": {
+      "active": true,
+      "targets": "all",
+      "identifier": "com.evobuddy.evoqa",
+      "publisher": "EvoQA",
+      "copyright": "Copyright © 2026 EvoQA. All rights reserved.",
+      "category": "DeveloperTool",
+      "shortDescription": "全链路 QA 测试工作台",
+      "longDescription": "面向专职测试人员的长链路场景核验、老系统录制加固、夜间探索收割与 SQLite/OBS 资产协同桌面工作台。",
+      "icon": [
+        "icons/32x32.png",
+        "icons/128x128.png",
+        "icons/128x128@2x.png",
+        "icons/icon.icns",
+        "icons/icon.ico"
+      ]
+    },
+    "allowlist": {
+      "all": false,
+      "shell": {
+        "all": false,
+        "open": true
+      }
+    },
+    "windows": [
+      {
+        "title": "EvoQA Desktop",
+        "width": 1440,
+        "height": 900,
+        "resizable": true,
+        "fullscreen": false,
+        "center": true,
+        "decorations": true,
+        "alwaysOnTop": false,
+        "skipTaskbar": false,
+        "url": "index.html",
+        "visible": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devPath": "http://localhost:3000",
+    "beforeBuildCommand": "npm run build",
+    "distDir": "../dist"
+  }
+}

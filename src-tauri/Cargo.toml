@@ -1,0 +1,23 @@
+[package]
+name = "evoqa-desktop"
+version = "0.1.0"
+description = "EvoQA Desktop — 全链路 QA 测试工作台 (基于 Yat-RVT Tauri v1 模板)"
+authors = ["EvoQA Team"]
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[lib]
+name = "evoqa_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "1", features = [] }
+
+[dependencies]
+tauri = { version = "1.0.0", features = ["shell-open"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+anyhow = "1.0"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
