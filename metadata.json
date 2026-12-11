@@ -1,0 +1,6 @@
+{
+  "name": "TestBuddy",
+  "description": "面向专职测试人员的长链路场景核验、老系统录制加固、夜间探索收割与 SQLite/OBS 资产协同工作台",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
