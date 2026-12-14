@@ -1,0 +1,19 @@
+[package]
+name = "evobuddy-evoqa-assets"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "EvoBuddy plugin backend for the EvoQA assets & ledger pilot"
+
+# Deliberately one dependency, and the same one the reference example already
+# builds with offline in the glibc-2.28 container. The plugin is external: it
+# speaks NDJSON over stdio and must not link `eb-api`.
+[dependencies]
+serde_json = "1"
+
+[[bin]]
+name = "evobuddy-evoqa-assets"
+path = "src/main.rs"
+
+[profile.release]
+strip = true
