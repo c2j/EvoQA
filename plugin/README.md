@@ -129,20 +129,34 @@ plugin 0.1.0 · topic evoqa.changed` 和真实的 `data_dir`。往下依次走�
 页面，`activate()` 也改不了这件事。React 的 onClick 绑定、事件刷新、下载路由都验到了，
 **"鼠标真能点到"这一条要在界面上把该标签的 Browser 面板打开后另验**。
 
-**麒麟桌面 V10 SP1 容器腿**（kit `evobuddy-kylin-kit-0c6332f` 的树，宿主换成 head `22f8582` 编出的
-`98fff04cb560…`；Xvfb 1920x1080、llvmpipe 软件渲染）：三条腿全 exit 0——后端 stdio 一轮（stderr
+**麒麟桌面 V10 SP1 容器腿**（kit `evobuddy-kylin-kit-2cb9e2f`，宿主是交付包剥完的
+`2931b5e554cb…`；Xvfb 1920x1080、llvmpipe 软件渲染）：三条腿全 exit 0——后端 stdio 一轮（stderr
 0 字节，导出 4 个文件落进插件自己的 `web-dist/exports/export-…/`，返回的 `url` 就是这些相对路径）、
 `EB_PLUGIN_MOUNT` 7 步断言通过、`EB_PLUGIN_FLOW` 9 步断言通过；收尾 helper 0 个、后端进程 0 个、
-安装目录残留 0 项。根窗口连拍里页面**真的画出来了**：顶栏「QA 资产与账本」+ Chat、两个页签
+安装目录残留 0 项。挂载腿第 3 步这一行是插件活着的完整说法：
+`pane_shown=true stack=workbench:evoqa-assets helper_children=1 backend_children=1
+backend_cmds=["…/.evobuddy/plugins/evoqa-assets/bin/evobuddy-evoqa-assets --stdio"] page=200/696B`。
+根窗口连拍里页面**真的画出来了**：顶栏「QA 资产与账本」+ Chat、两个页签
 （本地 SQLite 资产与 OBS 协同 (4) / 未清理血缘账本 Run Ledger (1)）、重新拉取与重置为种子、检索框、
 五个筛选片、四条资产行带版本与同步状态、依赖树和 YAML 代码块，侧栏 `◉ QA 资产与账本 EXT`
-（`evidence-s24/mount-frames/007.png`，139903 B）。
+（`evidence-s24/fixed/mount-frames/007.png`，139903 B；同一批帧的尺寸类在
+`evidence-s24/published-kit/` 里也有一份——那是把外层交接包在容器里解出来重跑的）。
 
 这一轮同时挖出一条**宿主**回归而不是插件问题：从 `abad84e`（Step 2.1 的运行时挂载）起，
 运行中新建的工作台面板内部控件从未被显示过——日志照样 `route=workbench:… helper_children=1`、
-照样 `assertions passed (9 steps)`，画面却整块全白（同一帧从 59973 B 掉到 28644 B）。
-交叉 A/B 把插件这个变量钉死后定位在宿主，`22f8582` 修好并给自测加了 `pane_shown=` 断言；
-完整过程、九个尺寸分布和像素对照在 kit 的 `evidence-s24/PROVENANCE.md`。
+照样 `assertions passed (9 steps)`、`page=200/696B`，画面却整块全白（同一帧从 59973 B 掉到 28644 B）。
+交叉 A/B 把插件这个变量钉死后定位在宿主，`22f8582` 修好并给自测加了 `pane_shown=` 断言，
+`2cb9e2f` 又把 `backend_children=` 从"照参考示例的二进制名数"改成"按插件安装根数"，
+顺带把命中命令行打在 `backend_cmds=`——旧写法对任何非示例插件恒为 0，而"后端 0 个"正是挂掉的表象。
+完整过程、尺寸分布、以及一条**反向对照**（同一棵树只删掉 `pane.root.show_all();` 一行，
+其余 harness 不变：`pane_shown=false` + `ASSERT … interior is unshown`，两条腿 exit 1，
+且整轮没有任何 139 KB 帧）在 kit 的 `evidence-s24/PROVENANCE.md`。
+
+装配 kit 时踩到过一处只会发生在宿主侧的坑，记在这里省后来人时间：
+`plugin/dist/evoqa-assets/bin/` 是 macOS 开发循环的产物，那里的后端是 **Mach-O**，
+拷进 Linux kit 会 `cannot execute binary file`，而在挂载腿上它的表现恰好是"后端 0 个"。
+`build.sh` 出的 `dist/` 只用于本机；上麒麟要用 Linux/glibc≤2.28 交叉编出来的后端
+（kit 里那份是 `2ef0b5f0edc5…`），kit 的挂载腿脚本现在也会先校验 ELF magic 再开跑。
 
 未在本机验证：Wayland、Win10、真机的硬件合成路径（容器是纯软件渲染，证明不了也复现不了那条崩溃），
 以及**麒麟里鼠标真能点到的按钮**——宿主无法向外来的 XEmbed 子窗口合成事件，像素帧只证明渲染。
