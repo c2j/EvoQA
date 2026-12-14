@@ -6,3 +6,7 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# 依赖锁以 npm 的 package-lock.json 为准（bun.lock 已于 2026-12-14 移除，历史里可恢复）。
+bun.lock
+bun.lockb

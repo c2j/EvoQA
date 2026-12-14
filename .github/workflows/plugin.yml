@@ -1,0 +1,76 @@
+name: plugin
+
+# 这个工作流只管 `plugin/`：迁移试点的插件是自成一体的（一个依赖、自己的
+# package.json、自己的构建脚本），主程序的构建面变化不该让它红，反之亦然。
+on:
+  push:
+    paths:
+      - "plugin/**"
+      - ".github/workflows/plugin.yml"
+  pull_request:
+    paths:
+      - "plugin/**"
+      - ".github/workflows/plugin.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: backend (cargo test)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: plugin/backend
+    steps:
+      - uses: actions/checkout@v4
+      - name: stable toolchain
+        run: rustc --version && cargo --version
+      # 单元测试 + 起真子进程的协议测试。协议测试断言的是线上的字节：
+      # topic、错误码、导出落点、状态回退的可见性。
+      - name: cargo test --release
+        run: cargo test --release
+
+  page:
+    name: page (tailwind v3 / no bare oklch)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: plugin/web/package-lock.json
+      - name: npm ci
+        working-directory: plugin/web
+        run: npm ci
+      # `npm run build` = `tsc --noEmit && vite build`，产物写到 ../web-dist。
+      - name: build the page
+        working-directory: plugin/web
+        run: npm run build
+      # 硬门，和 plugin/build.sh 同一条：麒麟那台 WebKitGTK 2.38 遇到裸 oklch()
+      # 直接白屏。主应用的 Tailwind v4 产物有 35 处，插件这份必须 0 处。
+      - name: gate — zero bare oklch(
+        run: |
+          mkdir -p plugin/web-dist/exports
+          if grep -Rno 'oklch(' plugin/web-dist; then
+            echo "::error::bare oklch( in web-dist — WebKitGTK 2.38 will white-screen"
+            exit 1
+          fi
+          echo "ok: zero bare oklch("
+
+  seed:
+    name: seed matches the EvoQA fixtures
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # 种子是生成的，不是手抄的。跑一遍再比字节：分叉了就说明插件里跑的是一份假夹具，
+      # 之前所有基于它的断言和截图一起作废。
+      - name: regenerate the seed
+        run: node --experimental-strip-types plugin/tools/export-seed.mts
+      - name: gate — no drift against plugin/seed/state.seed.json
+        run: git diff --exit-code -- plugin/seed/state.seed.json
