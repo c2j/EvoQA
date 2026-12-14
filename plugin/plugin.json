@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "evoqa-assets",
+  "version": "0.1.0",
+  "nav": { "glyph": "◍", "label": "QA 资产与账本", "badge": "EXT" },
+  "workbench": {
+    "layout_mode": "takeover_main",
+    "allow_chat_drawer": true,
+    "web_dir": "web-dist",
+    "entry_html": "index.html"
+  },
+  "backend": {
+    "command": "bin/evobuddy-evoqa-assets",
+    "args": ["--stdio"],
+    "activation": "on_open"
+  }
+}

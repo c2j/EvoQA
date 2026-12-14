@@ -1,0 +1,9 @@
+node_modules/
+web-dist/
+backend/target/
+backend/vendor/
+
+bin/
+dist/
+.DS_Store
+*.log
