@@ -242,6 +242,37 @@ fn a_blocked_publish_answers_without_pushing_an_event() {
 }
 
 #[test]
+fn a_corrupt_state_file_comes_back_as_the_seed_plus_a_visible_notice() {
+    let dir = workdir("recover");
+    fs::create_dir_all(dir.join("data")).unwrap();
+    fs::write(dir.join("data/state.json"), "not json at all {").unwrap();
+
+    let (answers, notes) = rpc_session(
+        &dir,
+        &[
+            invoke("assets.list", json!({})),
+            invoke("ledger.list", json!({})),
+        ],
+    );
+    let assets = &answers[1]["result"];
+    assert_eq!(
+        assets["assets"].as_array().unwrap().len(),
+        4,
+        "回退到种子，这条 rpc 照样成功"
+    );
+    assert_eq!(assets["recovery"]["saved"], json!(true), "页面得知道发生了回退");
+    assert!(assets["recovery"]["reason"]
+        .as_str()
+        .unwrap()
+        .contains("不是合法 JSON"));
+    // 第二次读的是刚落盘的好种子，不再重复提醒。
+    assert!(answers[2]["result"]["recovery"].is_null(), "回退只说一次");
+    assert!(dir.join("data/state.corrupt.json").is_file());
+    assert!(notes.is_empty(), "纯读不推事件: {notes:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn an_unknown_command_is_a_method_not_found_error() {
     let dir = workdir("unknown");
     let (answers, notes) = rpc_session(&dir, &[invoke("assets.dropEverything", json!({}))]);

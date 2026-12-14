@@ -38,6 +38,9 @@ plugin/
 cd web && npm run dev         # http://localhost:5199
 ```
 
+依赖锁以 npm 为准：页面这份是 `web/package-lock.json`，后端这份是 `backend/Cargo.lock`。
+仓库根的 `bun.lock` 已移除（`.gitignore` 里钉着，别再把它生成回来）。
+
 `web/dev-bridge.js` 会读上层 `plugin.json`、按里面的 `backend.command` 起同一个
 后端，并把 `./rpc`、`./events`、`./action` 三个路由代理过去——和宿主注入的
 `eb-bridge.js` 行为一致，所以页面代码不需要区分环境。
@@ -80,6 +83,29 @@ cp -R dist/evoqa-assets ~/.evobuddy/plugins/
 所以页面上「本地 SQLite (WAL) 为事实源」这句话在插件版里对应的是 state.json，
 UI 已经直说这一点，没有假装接上了数据库。真要接 SQLite，是 S2.4 之后的事。
 
+## 两条写纪律（PR 审核意见落地的样子）
+
+**导出根只认安装包。** 从 `<plugin>/bin/<binary>` 反推出的 `<plugin>/web-dist/exports` 是权威
+位置，`EB_EXPORT_DIR` 不再优先于它——宿主起后端时**不清环境**（loader 只往继承来的环境里追加
+manifest 声明的 env），所以用户 shell 里残留一个变量，本不该能把导出物写到安装包外的任意可写
+目录。现在的判定是三条：
+
+- 安装包完整（`web-dist` 在）且 env 指到安装包**内** → 采纳；
+- env 指到外面 → 忽略，stderr 记一行（宿主流进 `~/.evobuddy/logs/plugin-evoqa-assets.log`），
+  `system.state` 同时带 `exportDirNote`，页脚显示出来——设过这个变量的人要知道落点被改了；
+- `web-dist` 不存在（开发态，二进制还在 `target/` 下）→ env 原样说话，vite 的 dev-bridge 就靠
+  它把导出留在源码树里。
+
+containment 按 canonicalize 后的真实路径比：macOS 的 `/tmp` 其实是 `/private/tmp`，指向包外的
+符号链接也要按指向算，否则"在不在包内"是句空话（`a_symlink_out_of_the_bundle_is_still_outside`）。
+
+**状态读不出来时回退，但必须可见。** `data_dir/state.json` 的三种坏法（读不动 / 不是合法 JSON /
+形状不符）以前是两套口径：形状不符直接报错，坏 JSON 却静默用种子覆盖掉用户的改动。现在统一成
+一条：旧文件**改名**成 `state.corrupt.json` 留着（不删，改动还能自己捞；只留最近一份），落盘
+一份好种子，回退
+说明挂进 `Store::recovery` 由只读视图（`assets.list` / `ledger.list` 的 `recovery` 字段）带给页面，
+页面渲染成一条琥珀色 warn。第二次读就没这条了——提醒一次，不是每次刷页面都喊一遍。
+
 ## 已知回归（都是选路时明确接受的）
 
 **1. 导出写进 `web_dir/exports`。**
@@ -102,11 +128,17 @@ WenQuanYi Micro Hei），不再请求 Google Fonts——离线环境里那只会
 
 ## 已验证 / 未验证
 
-**后端**：`cargo test --release` → 13 单元测试 + 5 个起真子进程的协议测试，0 失败。
+**后端**：`cargo test --release` → 19 单元测试 + 6 个起真子进程的协议测试，0 失败。
 协议测试断言的是线上的字节（topic `evoqa.changed`、错误码 -32001/-32601），
-包括"被脱敏拦下的发布不推事件"这条。
+包括"被脱敏拦下的发布不推事件"和"半个 `state.json` 回来的是种子加一条 `recovery`，
+而不是一个错误"这两条。
 
-**构建产物**：`web-dist` = 15.23 kB CSS + 164.32 kB JS，产物里裸 `oklch(` 出现 0 次
+**CI**：`.github/workflows/plugin.yml` 三个门，都在本机跑过再提的——`cargo test --release`
+（19+6 绿）、页面 `npm ci && npm run build` 后对 `plugin/web-dist` grep 裸 `oklch(`（0 命中，
+与 `build.sh` 同一条硬门）、`export-seed.mts` 重跑后 `git diff --exit-code plugin/seed/state.seed.json`
+（种子一旦和 EvoQA 夹具分叉，之前所有基于它的断言与截图就都作废，所以这条值得钉住）。
+
+**构建产物**：`web-dist` = 15.15 kB CSS + 164.59 kB JS（2026-12-14 重跑），产物里裸 `oklch(` 出现 0 次
 （`build.sh` 以此硬失败）；`index.html` 只引 `./assets/…` 相对路径；bundle 里的外链
 只剩 XML 命名空间和 React 报错文档字符串，没有任何字体/CDN 请求。
 
@@ -122,6 +154,17 @@ plugin 0.1.0 · topic evoqa.changed` 和真实的 `data_dir`。往下依次走�
 页签计数自己从 (1) 变成 (0)（没有点刷新，这就是事件通道的可见证据）→ 重置回种子又回到 4/1。
 另外两条宿主能力也走通：`POST ./action` 的 `eb-action://workbench/evoqa-assets?assetId=…`
 让页面切到资产页并选中那条资产；`draftChatPrompt` 返回 true 且 dev-bridge 记到了日志。
+
+**两条写纪律的实测**（同样走 dev-bridge，但 `HOME=/tmp/evoqa-ui-home` 隔离，不碰真机那份
+`~/.evobuddy/plugin-data`）：事先在 data_dir 里写一个 20 字节的半个 `state.json`，再用
+`EB_EXPORT_DIR=/tmp/evoqa-stale-exports`（安装包外）起 vite。页面上方出现琥珀色 warn：
+`data_dir/state.json 不是合法 JSON：expected value at line 1 column 15，已回退到种子；残骸留在
+/tmp/evoqa-ui-home/.evobuddy/plugin-data/evoqa-assets/state.corrupt.json。…`，computed style 是
+`bg-amber-50 / text-amber-900`（`rgb(255,251,235)` / `rgb(120,53,15)`，不是原来那条写死的绿）；
+页脚 `exports` 指向 `plugin/web-dist/exports` 并跟一行「已忽略 EB_EXPORT_DIR=…」，后端 stderr
+同样打了这一行。磁盘侧：残骸仍是那 20 字节原文、`state.json` 变成 9353 字节的合法种子、
+`/tmp/evoqa-stale-exports` **从未被创建**。刷新页面后 warn 不再出现（只提醒一次），页脚那条
+忽略说明还在。
 
 **一处诚实的保留**：这一轮的动作是页面内 `element.click()` 触发的。Qoder 内置浏览器
 那个标签的 `document.visibilityState` 一直是 `hidden`，我在 document 上挂了捕获监听器

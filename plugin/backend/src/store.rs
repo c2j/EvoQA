@@ -77,6 +77,9 @@ pub struct Store {
     pub runs: Vec<Value>,
     /// 本次 `rpc.invoke` 里被改动的视图，用于决定往哪个 topic 推 `event.emit`。
     pub touched: Vec<&'static str>,
+    /// 上一份 `state.json` 读不出可用状态、被回退成种子时的说明，只读视图把它带给页面。
+    /// 只有 [`Store::open`] 会填；从种子或 `reset` 出来的实例都是 `None`。
+    pub recovery: Option<Value>,
 }
 
 fn state_path(data_dir: &Path) -> std::path::PathBuf {
@@ -84,23 +87,36 @@ fn state_path(data_dir: &Path) -> std::path::PathBuf {
 }
 
 impl Store {
-    /// 有 `state.json` 就读它（卸载重装后状态还在），否则从内嵌种子起步。
+    /// 有可用的 `state.json` 就读它（卸载重装后状态还在），否则从内嵌种子起步。
+    ///
+    /// "读不出可用状态"有三种：读不动、不是合法 JSON、形状不符。三种**统一成回退到
+    /// 种子但留下痕迹**，不再一边静默一边硬报错：
+    /// 旧文件改名成 `state.corrupt.json` 留着（不删，用户还能自己捞），
+    /// stderr 记一行（宿主流进 `~/.evobuddy/logs/plugin-<id>.log`），
+    /// 回退说明挂进 [`Store::recovery`] 由只读视图带给页面。
     pub fn open(data_dir: &Path) -> Result<Self, RpcError> {
         let path = state_path(data_dir);
-        if let Ok(text) = fs::read_to_string(&path) {
-            if let Ok(value) = serde_json::from_str::<Value>(&text) {
-                if let Some(store) = Self::from_value(&value) {
-                    return Ok(store);
-                }
-                return Err((
-                    INTERNAL_ERROR,
-                    format!("{} 不是可识别的插件状态，请用 system.reset 重来", path.display()),
-                ));
-            }
-        }
+        let broken = match fs::read_to_string(&path) {
+            Ok(text) => match serde_json::from_str::<Value>(&text) {
+                Ok(value) => match Self::from_value(&value) {
+                    Some(store) => return Ok(store),
+                    None => "不是可识别的插件状态（缺 assets/remoteCatalog/runs 数组）".to_string(),
+                },
+                Err(e) => format!("不是合法 JSON：{e}"),
+            },
+            // 首次运行没有这个文件，是正常路径；"有文件但读不动"才算残骸。
+            Err(e) if path.exists() => format!("读不出来：{e}"),
+            Err(_) => String::new(),
+        };
         let seed: Value = serde_json::from_str(SEED)
             .map_err(|e| (INTERNAL_ERROR, format!("内嵌种子坏了: {e}")))?;
-        let store = Self::from_value(&seed).ok_or((INTERNAL_ERROR, "内嵌种子缺字段".to_string()))?;
+        let mut store =
+            Self::from_value(&seed).ok_or((INTERNAL_ERROR, "内嵌种子缺字段".to_string()))?;
+        if broken.is_empty() {
+            store.save(data_dir)?;
+            return Ok(store);
+        }
+        store.recovery = Some(Self::quarantine(&path, &broken));
         store.save(data_dir)?;
         Ok(store)
     }
@@ -111,6 +127,32 @@ impl Store {
             remote: value.get("remoteCatalog")?.as_array()?.clone(),
             runs: value.get("runs")?.as_array()?.clone(),
             touched: Vec::new(),
+            recovery: None,
+        })
+    }
+
+    /// 把坏掉的状态文件挪成 `state.corrupt.json`（**改名不删除**），返回回退说明。
+    /// 同一时刻只留最近一份：再坏一次会覆盖上一次的残骸，这是插件的 data_dir，
+    /// 不是账本——真要留历史得先有版本化的备份策略，那属于 S2.4 之后。
+    ///
+    /// 挪不动也照样回退：残骸保不住这件事本身写进说明，不让插件因为一次 rename
+    /// 失败就卡在"读不出状态"上——那时用户既看不到数据也做不了任何操作。
+    fn quarantine(path: &Path, reason: &str) -> Value {
+        let remnant = path.with_extension("corrupt.json");
+        let moved = fs::rename(path, &remnant);
+        eprintln!(
+            "[evoqa-assets] {} {reason}，已回退到内嵌种子；残骸{}",
+            path.display(),
+            match &moved {
+                Ok(()) => format!("留在 {}", remnant.display()),
+                Err(e) => format!("没能保住（rename 失败: {e}）"),
+            }
+        );
+        json!({
+            "reason": reason,
+            "remnant": if moved.is_ok() { remnant.display().to_string() } else { String::new() },
+            "saved": moved.is_ok(),
+            "hint": "旧改动没被删：可以从残骸里手工合并，或点「重置为种子」正式重来"
         })
     }
 
@@ -555,6 +597,66 @@ mod tests {
             2,
             "两条规则各自独立命中"
         );
+    }
+
+    #[test]
+    fn a_corrupt_state_file_falls_back_to_the_seed_but_says_so() {
+        let dir = temp_dir("corrupt");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        fs::write(&path, "{ \"assets\": [").unwrap(); // 半个文件：写完就被杀的那种
+
+        let store = Store::open(&dir).unwrap();
+        assert_eq!(store.assets.len(), 4, "回退到种子，不是报错卡住");
+        let notice = store.recovery.clone().expect("回退必须可见");
+        assert!(notice["reason"].as_str().unwrap().contains("不是合法 JSON"));
+        assert_eq!(notice["saved"], json!(true));
+        assert!(notice["remnant"]
+            .as_str()
+            .unwrap()
+            .ends_with("state.corrupt.json"));
+        // 残骸留着而不是删掉：用户的手工改动不该被一次回退吃掉。
+        assert_eq!(
+            fs::read_to_string(path.with_extension("corrupt.json")).unwrap(),
+            "{ \"assets\": ["
+        );
+        // 落盘的是能读的新状态，下一次 open 就干净了——提醒一次，不是每次。
+        let parsed: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(parsed["assets"].as_array().unwrap().len(), 4);
+        drop(store);
+        assert_eq!(Store::open(&dir).unwrap().recovery, None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_wrong_shape_state_file_falls_back_the_same_way() {
+        let dir = temp_dir("badshape");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        fs::write(&path, "{\"assets\": \"不是数组\"}").unwrap();
+
+        // 以前这条是硬错误「请用 system.reset 重来」，和"坏 JSON 静默回退"两套口径；
+        // 现在统一成回退 + 可见，页面还能用，用户也知道发生了什么。
+        let store = Store::open(&dir).unwrap();
+        assert_eq!(store.assets.len(), 4);
+        let notice = store.recovery.clone().expect("形状不符也要可见");
+        assert!(notice["reason"].as_str().unwrap().contains("缺 assets"));
+        assert_eq!(
+            fs::read_to_string(path.with_extension("corrupt.json")).unwrap(),
+            "{\"assets\": \"不是数组\"}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_fresh_data_dir_seeds_without_a_notice() {
+        let dir = temp_dir("fresh");
+        let store = Store::open(&dir).unwrap();
+        assert_eq!(store.recovery, None, "首次运行不是异常，别吓用户");
+        assert_eq!(store.assets.len(), 4);
+        assert!(dir.join("state.json").is_file());
+        assert!(!dir.join("state.corrupt.json").exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

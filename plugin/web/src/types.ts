@@ -93,6 +93,26 @@ export interface ExportResult {
   argsSpilled: boolean;
 }
 
+// 后端 `Store::open` 把读不出的 `state.json` 回退成种子时留下的说明。
+// 残骸改名成 `state.corrupt.json` 留在 data_dir，不删。
+export interface RecoveryNotice {
+  reason: string;
+  remnant: string;
+  saved: boolean;
+  hint: string;
+}
+
+export interface AssetListResult {
+  assets: AssetItem[];
+  recovery?: RecoveryNotice;
+}
+
+export interface LedgerListResult {
+  runs: UncleanedRunSummary[];
+  maxThreshold: number;
+  recovery?: RecoveryNotice;
+}
+
 export interface BackendState {
   ok: boolean;
   pluginVersion: string;
@@ -101,5 +121,7 @@ export interface BackendState {
   dataDir: string;
   spoolDir: string;
   exportsDir: string;
+  /** 设了 `EB_EXPORT_DIR` 却被安装包规则忽略时，后端解释一句。 */
+  exportDirNote?: string;
   topic: string;
 }

@@ -6,10 +6,13 @@ import { rpc, waitForBridge } from './bridge';
 import type { EbBridge } from './bridge';
 import type {
   AssetItem,
+  AssetListResult,
   BackendState,
   CleanupPreview,
   ExportResult,
+  LedgerListResult,
   PublishResult,
+  RecoveryNotice,
   RemoteCatalogItem,
   UncleanedRunSummary,
 } from './types';
@@ -49,17 +52,19 @@ export function App() {
 
   const loadAssets = useCallback(async () => {
     const [assetRes, remoteRes] = await Promise.all([
-      rpc<{ assets: AssetItem[] }>('assets.list'),
+      rpc<AssetListResult>('assets.list'),
       rpc<{ remote: RemoteCatalogItem[] }>('assets.remote'),
     ]);
     applyAssets(assetRes.assets);
     setRemote(remoteRes.remote);
+    showRecovery(assetRes.recovery, setNotice);
   }, [applyAssets]);
 
   const loadLedger = useCallback(async () => {
-    const res = await rpc<{ runs: UncleanedRunSummary[]; maxThreshold: number }>('ledger.list');
+    const res = await rpc<LedgerListResult>('ledger.list');
     setRuns(res.runs);
     setMaxThreshold(res.maxThreshold);
+    showRecovery(res.recovery, setNotice);
   }, []);
 
   const loadAll = useCallback(async () => {
@@ -277,10 +282,10 @@ export function App() {
       </p>
 
       {notice && (
-        <div className="bg-green-50 border border-green-200 rounded-xl px-4 py-3 text-xs text-green-900 space-y-1">
+        <div className={`rounded-xl border px-4 py-3 text-xs space-y-1 ${NOTICE_CLASS[notice.kind]}`}>
           <div>{notice.text}</div>
           {lastEvent && (
-            <div className="text-green-800 font-mono opacity-80">SSE: plugin pushed {lastEvent}</div>
+            <div className="font-mono opacity-80">SSE: plugin pushed {lastEvent}</div>
           )}
         </div>
       )}
@@ -316,6 +321,9 @@ export function App() {
         </div>
         <div className="truncate">data_dir {backend?.dataDir ?? '-'}</div>
         <div className="truncate">exports {backend?.exportsDir ?? '-'}</div>
+        {backend?.exportDirNote && (
+          <div className="truncate text-amber-700">{backend.exportDirNote}</div>
+        )}
       </footer>
 
       {exportResult && (
@@ -327,6 +335,22 @@ export function App() {
       )}
     </div>
   );
+}
+
+// 回退说明只在真发生回退的那次 `assets.list`/`ledger.list` 里出现一次。
+// 它必须显式成一条 warn：静默回退等于把用户的手工改动吃掉还不吭声。
+function showRecovery(
+  recovery: RecoveryNotice | undefined,
+  setNotice: (notice: Notice) => void,
+) {
+  if (!recovery) return;
+  const remnant = recovery.saved
+    ? `残骸留在 ${recovery.remnant}`
+    : '残骸没能保住（rename 失败）';
+  setNotice({
+    kind: 'warn',
+    text: `data_dir/state.json ${recovery.reason}，已回退到种子；${remnant}。${recovery.hint}`,
+  });
 }
 
 function messageOf(error: unknown): string {

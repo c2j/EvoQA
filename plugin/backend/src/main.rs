@@ -214,8 +214,8 @@ fn handle(
     };
 
     match cmd {
-        "system.state" => Ok((
-            json!({
+        "system.state" => {
+            let mut state = json!({
                 "ok": true,
                 "pluginVersion": PLUGIN_VERSION,
                 "protocol": session.protocol,
@@ -224,16 +224,27 @@ fn handle(
                 "spoolDir": session.spool_dir,
                 "exportsDir": exporter.as_ref().map(|e| e.root().to_path_buf()).unwrap_or_default(),
                 "topic": TOPIC
-            }),
-            None,
-        )),
+            });
+            // 有人显式设了 EB_EXPORT_DIR 却被按安装包内的规则改掉，得让他看见，
+            // 否则页脚那个目录像个 bug。
+            if let Some(note) = exporter.as_ref().and_then(|e| e.env_note()) {
+                state["exportDirNote"] = json!(note);
+            }
+            Ok((state, None))
+        }
         "system.reset" => {
             let fresh = Store::reset(&session.data_dir)?;
             fresh.save(&session.data_dir)?;
             Ok((json!({ "ok": true, "assets": fresh.assets.len() }), Some("assets")))
         }
-        "assets.list" => Ok((Store::open(&session.data_dir)?.list_assets(), None)),
-        "assets.remote" => Ok((Store::open(&session.data_dir)?.list_remote(), None)),
+        "assets.list" => {
+            let store = Store::open(&session.data_dir)?;
+            Ok((with_recovery(store.list_assets(), &store), None))
+        }
+        "assets.remote" => {
+            let store = Store::open(&session.data_dir)?;
+            Ok((with_recovery(store.list_remote(), &store), None))
+        }
         "assets.save" => {
             let asset_id = require_asset_id()?;
             let payload = text_arg("payloadText");
@@ -272,7 +283,8 @@ fn handle(
             let Some(active) = exporter.as_ref() else {
                 return Err((
                     store::INTERNAL_ERROR,
-                    "找不到 web_dir/exports：安装包不完整，或没设 EB_EXPORT_DIR".to_string(),
+                    "找不到导出目录：安装包里没有 web-dist，或 EB_EXPORT_DIR 被按规则忽略（见插件日志）"
+                        .to_string(),
                 ));
             };
             let mut result = active.write(&asset_id, &files)?;
@@ -280,7 +292,10 @@ fn handle(
             result["argsSpilled"] = json!(spilled);
             Ok((result, None))
         }
-        "ledger.list" => Ok((Store::open(&session.data_dir)?.list_uncleaned(), None)),
+        "ledger.list" => {
+            let store = Store::open(&session.data_dir)?;
+            Ok((with_recovery(store.list_uncleaned(), &store), None))
+        }
         "ledger.preview" => {
             let run_id = text_arg("runId");
             if run_id.is_empty() {
@@ -312,6 +327,16 @@ fn handle(
     }
 }
 
+/// 状态回退说明挂在**只读视图**的应答里带给页面；写操作的应答不放，免得盖掉用户
+/// 刚点出来的结果。只有真发生回退的那次 `open` 带得上——随后落盘的就是好种子。
+fn with_recovery(mut payload: Value, store: &Store) -> Value {
+    if let Some(notice) = &store.recovery {
+        payload["recovery"] = notice.clone();
+    }
+    payload
+}
+
+/// 只看形状，不数深度：能递归多深由解析器定（见 `the_parser_is_the_depth_bound`）。
 fn has_ref(value: &Value) -> bool {
     match value {
         Value::Object(members) => members.contains_key(REF_KEY) || members.values().any(has_ref),
@@ -321,7 +346,8 @@ fn has_ref(value: &Value) -> bool {
 }
 
 /// 认领所有 `{"$eb_file": {...}}`：路径必须落在宿主给的 spool 里、字节数必须等于
-/// 声明值，读一次就删——和示例后端同一条规矩。
+/// 声明值，读一次就删——和示例后端同一条规矩。spool 里那份正文也是 `from_str`
+/// 出来的，所以两条递归都被解析器的 128 层上限兜住。
 fn resolve_refs(spool: &Path, value: Value) -> Result<Value, String> {
     match value {
         Value::Object(members) => {
@@ -373,4 +399,27 @@ fn read_ref(spool: &Path, members: &Map<String, Value>) -> Result<Value, String>
     let value: Value = serde_json::from_str(&text).map_err(|e| format!("{path} is not JSON: {e}"))?;
     fs::remove_file(&full).map_err(|e| format!("cannot remove {path}: {e}"))?;
     Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `has_ref` 与 `resolve_refs` 都靠递归走参数树，深度上限来自 `serde_json`
+    /// 而不是这两处代码。这条测试钉住那个前提：超限的文档在解析阶段就进不来，
+    /// 所以递归侧不需要再造一个深度计数器。
+    #[test]
+    fn the_parser_is_the_depth_bound() {
+        let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+        assert!(
+            serde_json::from_str::<Value>(&deep).is_err(),
+            "the walker's bound lives in the parser"
+        );
+        let fits = format!("{}{}", "[".repeat(100), "]".repeat(100));
+        let value = serde_json::from_str::<Value>(&fits).unwrap();
+        assert!(!has_ref(&value));
+        // 没有引用时 `resolve_refs` 是恒等映射，100 层也只是递归，不炸栈。
+        let resolved = resolve_refs(Path::new("/nonexistent-spool"), value).unwrap();
+        assert_eq!(resolved, serde_json::from_str::<Value>(&fits).unwrap());
+    }
 }
