@@ -89,12 +89,12 @@ jobs:
           echo "system.init smoke inside the build image:"
           printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"system.init","params":{"protocol_version":1,"host_version":"ci-smoke","data_dir":"/tmp/smoke-data","spool_dir":"/tmp/smoke-data/spool","inline_limit":1048576,"capabilities":["rpc.invoke","event.emit","host.action","file.ref"]}}' \
             | docker run --rm -i --platform "$PLATFORM" "$image" \
-                /src/target/release/evobuddy-evoqa-assets --stdio \
+                /src/backend/target/release/evobuddy-evoqa-assets --stdio \
             | tee /tmp/plugin-smoke.jsonl
           grep -q '"supported_protocol":[[:space:]]*1' /tmp/plugin-smoke.jsonl
           mkdir -p out
           cid=$(docker create --platform "$PLATFORM" "$image")
-          docker cp "$cid":/src/target/release/evobuddy-evoqa-assets out/evobuddy-evoqa-assets
+          docker cp "$cid":/src/backend/target/release/evobuddy-evoqa-assets out/evobuddy-evoqa-assets
           docker rm "$cid"
           chmod 0755 out/evobuddy-evoqa-assets
       - if: matrix.os == 'macos'
@@ -196,9 +196,15 @@ jobs:
         run: |
           set -euo pipefail
           npm ci
-          npm run tauri:build
+          # Tauri v1's bundle_dmg.sh dies on the hosted runners; build the .app
+          # and wrap it with hdiutil directly.
+          npm run tauri:build -- --bundles app
           mkdir -p out
-          cp src-tauri/target/release/bundle/dmg/*.dmg out/
+          stage="$(mktemp -d)"
+          cp -R "src-tauri/target/release/bundle/macos/EvoQA Desktop.app" "$stage/"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -volname "EvoQA Desktop" -srcfolder "$stage" -ov -format UDZO \
+            "out/evoqa-desktop-${{ matrix.arch }}.dmg"
           ls -la out
       - uses: actions/upload-artifact@v4
         with:

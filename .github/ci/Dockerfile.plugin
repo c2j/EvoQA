@@ -20,6 +20,8 @@ ENV RUSTUP_HOME=/usr/local/rustup \
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
       | sh -s -- -y --profile minimal --default-toolchain stable --no-modify-path
 
-COPY plugin/backend /src
-WORKDIR /src
+# store.rs includes ../../seed/state.seed.json, so keep the plugin/ layout.
+COPY plugin/seed /src/seed
+COPY plugin/backend /src/backend
+WORKDIR /src/backend
 RUN cargo build --release
