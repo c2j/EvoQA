@@ -1,0 +1,11 @@
+# Keeps the docker build context to tracked sources: the images COPY the repo
+# and rebuild everything themselves.
+.git
+**/node_modules
+**/target
+dist
+plugin/dist
+plugin/web-dist
+plugin/bin
+plugin/backend/vendor
+src-tauri/gen

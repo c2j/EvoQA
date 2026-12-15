@@ -55,6 +55,23 @@ cp -R dist/evoqa-assets ~/.evobuddy/plugins/
 或者用自检腿的显式挂载点：`EB_PLUGIN_MOUNT=<abs>/dist/evoqa-assets`。
 挂载后页面由宿主的静态服务提供，桥由宿主注入，插件目录之外什么都访问不到。
 
+## 发布（tag 触发）
+
+`.github/workflows/release.yml` 在 `plugin-v*` tag 上构建并发布两类附件：
+
+- 插件包 `evoqa-assets-<version>-<os>-<arch>.tar.gz`（linux x86_64/aarch64 在
+  debian:10 容器里编，glibc 2.28 底线；macos arm64/x86_64）——解压即用：
+
+  ```sh
+  tar -xzf evoqa-assets-<version>-macos-arm64.tar.gz -C ~/.evobuddy/plugins
+  ```
+
+- EvoQA Desktop 安装包 `evoqa-desktop-<version>-<os>-<arch>.{deb,dmg}`（未签名）。
+
+tag 名必须等于 `plugin/plugin.json` 的 `version`（`plugin-v0.1.0` ↔ `0.1.0`），
+工作流的 `gate` job 会断言这一点。`workflow_dispatch` 跑同一套构建矩阵但不发布，
+方便在打 tag 前先排练。
+
 ## 后端用到的协议能力
 
 `system.init` 里我们声明四种：`rpc.invoke`、`event.emit`、`host.action`、
